@@ -1,0 +1,27 @@
+BÀI 1: Phân tích & Lựa chọn - Giải quyết lỗi không tương thích số chiều vector (Dimension Mismatch)
+
+Đáp án lựa chọn:
+
+Phương án C
+Giải thích lý do lựa chọn:
+
+Tính nhất quán cấu trúc cơ sở dữ liệu (Database Schema Parity):
+Cả hai môi trường Local (Dev) và Production đều dùng chung một định nghĩa bảng duy nhất với cột vector(1536).
+Giúp hệ thống di chuyển dữ liệu và quản lý phiên bản database (như Flyway, Liquibase) chỉ duy trì một bộ mã DDL duy nhất, loại bỏ hoàn toàn nguy cơ lệch cấu trúc dữ liệu (Schema Drift) giữa các môi trường.
+Bảo toàn chỉ mục và độ tương thích thuật toán tìm kiếm (Index & Dimension Parity):
+Thuật toán tìm kiếm tương đồng vector (như HNSW hay IVFFlat) trong pgvector được tối ưu hóa dựa trên số chiều cố định 1536.
+Việc giữ nguyên số chiều 1536 trên môi trường Local giúp lập trình viên kiểm thử chính xác hiệu năng tạo chỉ mục, dung lượng tính toán và hành vi truy vấn tương tự như trên Production.
+Đảm bảo tính độc lập và khả thi trong triển khai:
+Trên môi trường Local, lập trình viên có thể linh hoạt sử dụng các mô hình mã nguồn mở chạy qua Ollama có số chiều output 1536 (ví dụ như nomic-embed-text sau khi cấu hình) hoặc sử dụng API Key môi trường Dev nội bộ của OpenAI.
+Phương án này không can thiệp vào tầng cấu trúc bảng dữ liệu, giúp quy trình CI/CD và triển khai ứng dụng diễn ra an toàn, ổn định.
+Phân tích các phương án loại trừ:
+
+Phân tích Phương án A (Thay đổi cột thành vector(384) ở Local và alter lại vector(1536) khi lên Prod):
+Rủi ro mất mát dữ liệu và lỗi ép kiểu: Lệnh ALTER TABLE thay đổi kiểu dữ liệu của cột vector trong PostgreSQL sẽ yêu cầu chuyển đổi hoặc xóa dữ liệu cũ, gây hỏng dữ liệu vector đã nạp.
+Phá vỡ chỉ mục vector: Việc thay đổi số chiều của cột sẽ làm vô hiệu hóa toàn bộ các chỉ mục HNSW/IVFFlat hiện có trên bảng, bắt buộc phải tái tạo lại chỉ mục từ đầu, gây lãng phí tài nguyên CPU/RAM và tạo nguy cơ nghẽn hệ thống.
+Nguy cơ từ thao tác thủ công: Việc phụ thuộc vào các script SQL chạy thủ công trước và sau khi deploy tiềm ẩn rủi ro con người rất lớn, dễ dẫn đến việc quên chạy script hoặc chạy nhầm vào database Production gây gián đoạn dịch vụ (Downtime).
+Phân tích Phương án B (Tạo hai bảng vector_store_local và vector_store_prod riêng biệt theo Profile):
+Vi phạm nguyên tắc môi trường tương đồng (Dev/Prod Parity trong Twelve-Factor App): Việc duy trì hai bảng khác nhau với hai cấu trúc số chiều khác nhau làm sai lệch môi trường kiểm thử so với thực tế vận hành.
+Gia tăng nợ kỹ thuật và độ phức tạp cấu hình: Codebase phải cấu hình dynamic table name và dynamic dimension thông qua @Value và các file application-local.yml, application-prod.yml, làm tăng khả năng xảy ra lỗi cấu hình sai lệch giữa các profile.
+Rủi ro truy vấn sai lệch: Trong các môi trường trung gian như Staging hoặc UAT, việc nhầm lẫn profile có thể khiến ứng dụng ghi dữ liệu vào bảng sai cấu trúc hoặc truy vấn vào bảng rỗng.
+Không kiểm thử được toàn vẹn dữ liệu: Script migration và các bài kiểm thử tích hợp trên Local không chạy trên bảng thật của Production, khiến các lỗi tiềm ẩn của bảng chính không được phát hiện sớm.
